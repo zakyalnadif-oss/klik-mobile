@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS users (
   city          VARCHAR(80) DEFAULT 'Jakarta Selatan',
   sport         VARCHAR(50) DEFAULT 'Futsal',
   level         VARCHAR(20) DEFAULT 'Menengah' CHECK (level IN ('Pemula','Menengah','Mahir')),
+  role          VARCHAR(20) DEFAULT 'pemain' CHECK (role IN ('pemain','pemilik','admin')),
   theme         VARCHAR(10) DEFAULT 'system' CHECK (theme IN ('system','light','dark')),
   created_at    TIMESTAMP DEFAULT NOW()
 );
@@ -219,6 +220,7 @@ CREATE INDEX IF NOT EXISTS idx_venue_bookings_time
 
 -- Idempotent upgrades for databases created by earlier app versions.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) DEFAULT 'pemain';
 ALTER TABLE venues ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION;
 ALTER TABLE venues ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
 ALTER TABLE venues ADD COLUMN IF NOT EXISTS owner_user_id INT REFERENCES users(id) ON DELETE SET NULL;

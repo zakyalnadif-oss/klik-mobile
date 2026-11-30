@@ -24,6 +24,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       city = TextEditingController();
   bool busy = false, hide = true, detectingLocation = false;
   String? error, notice;
+  String selectedRole = 'pemain';
 
   @override
   void initState() {
@@ -72,15 +73,22 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     final register = widget.mode == 'register', reset = widget.mode == 'reset';
     final user = ref.watch(sessionProvider);
     if (user != null && !register && !reset) {
+      final role = (user['role'] as String? ?? ref.watch(localStateProvider).asData?.value['role'] as String? ?? 'pemain').toLowerCase();
+      final targetTitle = role == 'admin'
+          ? 'Masuk ke Panel Pengelola / Admin'
+          : role == 'pemilik'
+              ? 'Masuk ke Dashboard Pemilik Lapangan'
+              : 'Kembali ke Beranda';
+
       return KPage(
         title: 'Akun',
         children: [
-          KCard(child: Text('Masuk sebagai ${user['email'] ?? user['id']}')),
+          KCard(child: Text('Masuk sebagai ${user['email'] ?? user['id']} ($role)')),
           const Text(
             'Akun terhubung ke server KLIK dan tersinkronisasi secara real-time.',
           ),
           KButton(
-            'Kembali ke Beranda',
+            targetTitle,
             onPressed: () async {
               await perform(
                 context,
@@ -89,7 +97,13 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
               if (context.mounted &&
                   ref.read(localStateProvider).requireValue['onboarded'] ==
                       true) {
-                context.go('/');
+                if (role == 'admin') {
+                  context.go('/admin');
+                } else if (role == 'pemilik') {
+                  context.go('/owner-dashboard');
+                } else {
+                  context.go('/');
+                }
               }
             },
           ),
@@ -171,6 +185,26 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                               onPressed: _detectLocation,
                             ),
                     ),
+                  ),
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedRole,
+                    decoration: const InputDecoration(labelText: 'Peran Akun'),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'pemain',
+                        child: Text('Pemain / Pengguna'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'pemilik',
+                        child: Text('Pemilik Lapangan'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'admin',
+                        child: Text('Pengelola / Admin'),
+                      ),
+                    ],
+                    onChanged: (v) => setState(() => selectedRole = v ?? 'pemain'),
                   ),
                   const SizedBox(height: 16),
                 ],
@@ -264,6 +298,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         password: password.text,
                         displayName: name.text.trim(),
                         city: effectiveCity,
+                        role: selectedRole,
                       );
                       ref.read(sessionProvider.notifier).state = userData;
                       final syncData = await api.fetchSync();
@@ -271,7 +306,16 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         await ref.read(localStateProvider.notifier).syncWithServer(syncData);
                       }
                       await ref.read(localStateProvider.notifier).start();
-                      if (context.mounted) context.go('/');
+                      if (context.mounted) {
+                        final effectiveRole = (userData['role'] as String? ?? selectedRole).toLowerCase();
+                        if (effectiveRole == 'admin') {
+                          context.go('/admin');
+                        } else if (effectiveRole == 'pemilik') {
+                          context.go('/owner-dashboard');
+                        } else {
+                          context.go('/');
+                        }
+                      }
                     } else {
                       final userData = await api.login(
                         email: email.text.trim(),
@@ -283,7 +327,16 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         await ref.read(localStateProvider.notifier).syncWithServer(syncData);
                       }
                       await ref.read(localStateProvider.notifier).start();
-                      if (context.mounted) context.go('/');
+                      if (context.mounted) {
+                        final effectiveRole = (userData['role'] as String? ?? 'pemain').toLowerCase();
+                        if (effectiveRole == 'admin') {
+                          context.go('/admin');
+                        } else if (effectiveRole == 'pemilik') {
+                          context.go('/owner-dashboard');
+                        } else {
+                          context.go('/');
+                        }
+                      }
                     }
                   } on Exception catch (e) {
                     if (context.mounted) {

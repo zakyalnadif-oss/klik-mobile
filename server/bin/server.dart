@@ -49,6 +49,11 @@ Future<void> main() async {
   );
   print('✅ Connected to PostgreSQL at $dbHost:$dbPort/$dbName');
 
+  // Idempotent migrations for roles
+  try {
+    await _db.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) DEFAULT 'pemain'");
+  } catch (_) {}
+
   final router = Router()
     // Auth
     ..post('/api/auth/register', _handleRegister)
@@ -56,6 +61,17 @@ Future<void> main() async {
     ..post('/api/auth/password-reset', _handlePasswordResetRequest)
     ..post('/api/auth/password-reset/confirm', _handlePasswordResetConfirm)
     ..get('/api/auth/me', _handleMe)
+    // Roles & Admin / Pengelola (Pertemuan 5: UC-12, UC-13, UC-14, UC-15)
+    ..post('/api/user/role', _handleSwitchRole)
+    ..get('/api/admin/stats', _handleAdminStats)
+    ..get('/api/admin/users', _handleAdminGetUsers)
+    ..patch('/api/admin/users/<id>/role', _handleAdminUpdateUserRole)
+    ..delete('/api/admin/users/<id>', _handleAdminDeleteUser)
+    ..delete('/api/admin/activities/<id>', _handleAdminDeleteActivity)
+    // Pemilik Lapangan (Venue Owner)
+    ..get('/api/owner/venues', _handleOwnerGetVenues)
+    ..get('/api/owner/bookings', _handleOwnerGetBookings)
+    ..post('/api/owner/bookings/<id>/status', _handleOwnerUpdateBookingStatus)
     // Profile
     ..get('/api/profile', _handleGetProfile)
     ..put('/api/profile', _handleUpdateProfile)
@@ -258,6 +274,8 @@ Future<Response> _handleRegister(Request request) async {
         (body['display_name'] as String?)?.trim() ?? 'Pemain KLIK';
     final city = (body['city'] as String?)?.trim() ?? 'Jakarta Selatan';
     final sport = (body['sport'] as String?)?.trim() ?? 'Futsal';
+    final rawRole = (body['role'] as String?)?.trim().toLowerCase() ?? 'pemain';
+    final role = ['pemain', 'pemilik', 'admin'].contains(rawRole) ? rawRole : 'pemain';
 
     if (email == null ||
         email.isEmpty ||
@@ -279,9 +297,9 @@ Future<Response> _handleRegister(Request request) async {
 
     final result = await _db.execute(
       Sql.named(
-        'INSERT INTO users (email, password, display_name, city, sport) '
-        'VALUES (@email, @password, @displayName, @city, @sport) '
-        'RETURNING id, email, display_name, city, sport, level, theme, avatar_url',
+        'INSERT INTO users (email, password, display_name, city, sport, role) '
+        'VALUES (@email, @password, @displayName, @city, @sport, @role) '
+        'RETURNING id, email, display_name, city, sport, level, theme, avatar_url, role',
       ),
       parameters: {
         'email': email,
@@ -289,6 +307,7 @@ Future<Response> _handleRegister(Request request) async {
         'displayName': displayName,
         'city': city,
         'sport': sport,
+        'role': role,
       },
     );
 
@@ -332,6 +351,7 @@ Future<Response> _handleRegister(Request request) async {
         'city': row['city'],
         'sport': row['sport'],
         'level': row['level'],
+        'role': row['role'] ?? 'pemain',
         'theme': row['theme'],
         'avatar_url': row['avatar_url'],
         'playerId': 'user-$userId',
@@ -358,7 +378,7 @@ Future<Response> _handleLogin(Request request) async {
 
     final result = await _db.execute(
       Sql.named(
-        'SELECT id, email, password, display_name, city, sport, level, theme, avatar_url FROM users '
+        'SELECT id, email, password, display_name, city, sport, level, theme, avatar_url, COALESCE(role, \'pemain\') as role FROM users '
         'WHERE email = @email LIMIT 1',
       ),
       parameters: {'email': email},
@@ -392,6 +412,7 @@ Future<Response> _handleLogin(Request request) async {
         'city': row['city'],
         'sport': row['sport'],
         'level': row['level'],
+        'role': row['role'] ?? 'pemain',
         'theme': row['theme'],
         'avatar_url': row['avatar_url'],
         'playerId': pid,
@@ -527,7 +548,7 @@ Future<Response> _handleMe(Request request) async {
 
   final result = await _db.execute(
     Sql.named(
-      'SELECT id, email, display_name, city, sport, level, theme, avatar_url FROM users WHERE id = @id LIMIT 1',
+      'SELECT id, email, display_name, city, sport, level, theme, avatar_url, COALESCE(role, \'pemain\') as role FROM users WHERE id = @id LIMIT 1',
     ),
     parameters: {'id': userId},
   );
@@ -543,6 +564,7 @@ Future<Response> _handleMe(Request request) async {
       'city': row['city'],
       'sport': row['sport'],
       'level': row['level'],
+      'role': row['role'] ?? 'pemain',
       'theme': row['theme'],
       'avatar_url': row['avatar_url'],
       'playerId': pid,
@@ -2919,50 +2941,46 @@ Future<Response> _handleFullSync(Request request) async {
 
   // Direct message conversations (unread and sorting info)
   final conversationsList = <Map<String, dynamic>>[];
-  if (userId != null) {
-    final convRows = await _db.execute(
-      Sql.named('''
-        SELECT 
-          CASE WHEN sender_id = @me THEN receiver_id ELSE sender_id END as other_user_id,
-          MAX(created_at) as last_time,
-          COUNT(CASE WHEN receiver_id = @me AND is_read = FALSE THEN 1 END) as unread_count
-        FROM direct_messages
-        WHERE sender_id = @me OR receiver_id = @me
-        GROUP BY other_user_id
-        ORDER BY last_time DESC
-      '''),
-      parameters: {'me': userId},
-    );
-    for (final r in convRows) {
-      final m = r.toColumnMap();
-      final otherUid = m['other_user_id'] as int;
-      final otherPid = await _getPlayerIdForUser(otherUid);
-      final lastTime = m['last_time'] as DateTime;
-      final unreadCount = (m['unread_count'] as num).toInt();
+  final convRows = await _db.execute(
+    Sql.named('''
+      SELECT 
+        CASE WHEN sender_id = @me THEN receiver_id ELSE sender_id END as other_user_id,
+        MAX(created_at) as last_time,
+        COUNT(CASE WHEN receiver_id = @me AND is_read = FALSE THEN 1 END) as unread_count
+      FROM direct_messages
+      WHERE sender_id = @me OR receiver_id = @me
+      GROUP BY other_user_id
+      ORDER BY last_time DESC
+    '''),
+    parameters: {'me': userId},
+  );
+  for (final r in convRows) {
+    final m = r.toColumnMap();
+    final otherUid = m['other_user_id'] as int;
+    final otherPid = await _getPlayerIdForUser(otherUid);
+    final lastTime = m['last_time'] as DateTime;
+    final unreadCount = (m['unread_count'] as num).toInt();
 
-      conversationsList.add({
-        'playerId': otherPid,
-        'lastMessageAt': lastTime.toUtc().toIso8601String(),
-        'unreadCount': unreadCount,
-      });
-    }
+    conversationsList.add({
+      'playerId': otherPid,
+      'lastMessageAt': lastTime.toUtc().toIso8601String(),
+      'unreadCount': unreadCount,
+    });
   }
 
   // Communities
   var communitiesList = <String>[];
-  if (userId != null) {
-    final commRows = await _db.execute(
-      Sql.named('SELECT sport FROM community_members WHERE user_id = @uid'),
-      parameters: {'uid': userId},
-    );
-    communitiesList = commRows.map((r) => r.toColumnMap()['sport'] as String).toList();
-  }
+  final commRows = await _db.execute(
+    Sql.named('SELECT sport FROM community_members WHERE user_id = @uid'),
+    parameters: {'uid': userId},
+  );
+  communitiesList = commRows.map((r) => r.toColumnMap()['sport'] as String).toList();
 
   // User profile
   Map<String, dynamic>? userProfile;
   final uRows = await _db.execute(
     Sql.named(
-      'SELECT display_name, city, sport, level, theme, avatar_url FROM users WHERE id = @uid LIMIT 1',
+      'SELECT display_name, city, sport, level, theme, avatar_url, COALESCE(role, \'pemain\') as role FROM users WHERE id = @uid LIMIT 1',
     ),
     parameters: {'uid': userId},
   );
@@ -2987,4 +3005,219 @@ Future<Response> _handleFullSync(Request request) async {
     'communities': communitiesList,
     'user': userProfile,
   });
+}
+
+// ════════════════════════════════════════════════════════════
+// ROLE & ADMIN HANDLERS (Pertemuan 5: UC-12 to UC-15)
+// ════════════════════════════════════════════════════════════
+
+Future<Response> _handleSwitchRole(Request request) async {
+  try {
+    var userId = _extractUserId(request);
+    userId ??= 1;
+    final body = jsonDecode(await request.readAsString()) as Map<String, dynamic>;
+    final newRole = (body['role'] as String?)?.trim().toLowerCase();
+    if (newRole == null || !['pemain', 'pemilik', 'admin'].contains(newRole)) {
+      return _json({'error': 'Peran tidak valid. Pilihan: pemain, pemilik, admin.'}, 400);
+    }
+    await _db.execute(
+      Sql.named('UPDATE users SET role = @role WHERE id = @uid'),
+      parameters: {'role': newRole, 'uid': userId},
+    );
+    return _json({'success': true, 'role': newRole});
+  } catch (e) {
+    return _json({'error': 'Gagal mengubah peran: $e'}, 500);
+  }
+}
+
+Future<Response> _handleAdminStats(Request request) async {
+  try {
+    final totalUsersRes = await _db.execute('SELECT COUNT(*) as c FROM users');
+    final totalActivitiesRes = await _db.execute('SELECT COUNT(*) as c FROM activities');
+    final totalVenuesRes = await _db.execute('SELECT COUNT(*) as c FROM venues');
+    final totalBookingsRes = await _db.execute('SELECT COUNT(*) as c FROM venue_bookings');
+    final confirmedBookingsRes = await _db.execute("SELECT COUNT(*) as c FROM venue_bookings WHERE status = 'confirmed'");
+    final totalPaidCheckoutsRes = await _db.execute("SELECT COUNT(*) as c, COALESCE(SUM(amount), 0) as total FROM checkout_previews WHERE status = 'demo_confirmed'");
+    final usersByRoleRes = await _db.execute("SELECT COALESCE(role, 'pemain') as role, COUNT(*) as c FROM users GROUP BY role");
+    final activitiesBySportRes = await _db.execute("SELECT sport, COUNT(*) as c FROM activities GROUP BY sport");
+    final communityMembersRes = await _db.execute("SELECT sport, COUNT(*) as c FROM community_members GROUP BY sport");
+
+    return _json({
+      'stats': {
+        'totalUsers': totalUsersRes.first.toColumnMap()['c'],
+        'totalActivities': totalActivitiesRes.first.toColumnMap()['c'],
+        'totalVenues': totalVenuesRes.first.toColumnMap()['c'],
+        'totalBookings': totalBookingsRes.first.toColumnMap()['c'],
+        'confirmedBookings': confirmedBookingsRes.first.toColumnMap()['c'],
+        'totalRevenue': totalPaidCheckoutsRes.first.toColumnMap()['total'],
+        'paidCheckouts': totalPaidCheckoutsRes.first.toColumnMap()['c'],
+        'usersByRole': {
+          for (final r in usersByRoleRes)
+            r.toColumnMap()['role'] as String: r.toColumnMap()['c']
+        },
+        'activitiesBySport': {
+          for (final r in activitiesBySportRes)
+            r.toColumnMap()['sport'] as String: r.toColumnMap()['c']
+        },
+        'communityMembers': {
+          for (final r in communityMembersRes)
+            r.toColumnMap()['sport'] as String: r.toColumnMap()['c']
+        },
+      }
+    });
+  } catch (e) {
+    return _json({'error': 'Gagal mengambil statistik: $e'}, 500);
+  }
+}
+
+Future<Response> _handleAdminGetUsers(Request request) async {
+  try {
+    final rows = await _db.execute('''
+      SELECT u.id, u.email, u.display_name, u.city, u.sport, u.level,
+             COALESCE(u.role, 'pemain') as role, u.created_at, p.id as player_id
+      FROM users u
+      LEFT JOIN players p ON p.user_id = u.id
+      ORDER BY u.id DESC
+    ''');
+    final users = rows.map((r) {
+      final m = r.toColumnMap();
+      return {
+        'id': m['id'],
+        'email': m['email'],
+        'displayName': m['display_name'] ?? 'Pemain',
+        'city': m['city'],
+        'sport': m['sport'],
+        'level': m['level'],
+        'role': m['role'],
+        'playerId': m['player_id'],
+        'createdAt': (m['created_at'] as DateTime?)?.toUtc().toIso8601String(),
+      };
+    }).toList();
+    return _json({'users': users});
+  } catch (e) {
+    return _json({'error': 'Gagal mengambil data pengguna: $e'}, 500);
+  }
+}
+
+Future<Response> _handleAdminUpdateUserRole(Request request, String idStr) async {
+  try {
+    final targetUserId = int.tryParse(idStr);
+    if (targetUserId == null) return _json({'error': 'ID pengguna tidak valid'}, 400);
+
+    final body = jsonDecode(await request.readAsString()) as Map<String, dynamic>;
+    final newRole = (body['role'] as String?)?.trim().toLowerCase();
+    if (newRole == null || !['pemain', 'pemilik', 'admin'].contains(newRole)) {
+      return _json({'error': 'Peran tidak valid'}, 400);
+    }
+    await _db.execute(
+      Sql.named('UPDATE users SET role = @role WHERE id = @uid'),
+      parameters: {'role': newRole, 'uid': targetUserId},
+    );
+    return _json({'success': true, 'role': newRole});
+  } catch (e) {
+    return _json({'error': 'Gagal memperbarui peran: $e'}, 500);
+  }
+}
+
+Future<Response> _handleAdminDeleteUser(Request request, String idStr) async {
+  try {
+    final targetUserId = int.tryParse(idStr);
+    if (targetUserId == null) return _json({'error': 'ID pengguna tidak valid'}, 400);
+
+    await _db.execute(
+      Sql.named('DELETE FROM users WHERE id = @uid'),
+      parameters: {'uid': targetUserId},
+    );
+    return _json({'success': true});
+  } catch (e) {
+    return _json({'error': 'Gagal menghapus pengguna: $e'}, 500);
+  }
+}
+
+Future<Response> _handleAdminDeleteActivity(Request request, String actId) async {
+  try {
+    await _db.execute(
+      Sql.named('DELETE FROM activities WHERE id = @id'),
+      parameters: {'id': actId},
+    );
+    return _json({'success': true});
+  } catch (e) {
+    return _json({'error': 'Gagal menghapus kegiatan: $e'}, 500);
+  }
+}
+
+Future<Response> _handleOwnerGetVenues(Request request) async {
+  try {
+    var userId = _extractUserId(request);
+    userId ??= 1;
+    final rows = await _db.execute(
+      Sql.named('SELECT * FROM venues WHERE owner_user_id = @uid ORDER BY id DESC'),
+      parameters: {'uid': userId},
+    );
+    final list = rows.map((r) => r.toColumnMap()).toList();
+    return _json({'venues': list});
+  } catch (e) {
+    return _json({'error': 'Gagal memuat venue: $e'}, 500);
+  }
+}
+
+Future<Response> _handleOwnerGetBookings(Request request) async {
+  try {
+    var userId = _extractUserId(request);
+    userId ??= 1;
+    final rows = await _db.execute(
+      Sql.named('''
+        SELECT vb.id, vb.venue_id, v.name as venue_name, v.sport, vb.user_id,
+          u.display_name as customer_name, u.email as customer_email,
+          vb.starts_at, vb.ends_at, vb.status, vb.notes, vb.created_at
+        FROM venue_bookings vb
+        JOIN venues v ON v.id = vb.venue_id
+        LEFT JOIN users u ON u.id = vb.user_id
+        WHERE v.owner_user_id = @uid
+        ORDER BY vb.created_at DESC
+      '''),
+      parameters: {'uid': userId},
+    );
+    final bookings = rows.map((r) {
+      final m = r.toColumnMap();
+      return {
+        'id': m['id'],
+        'venueId': m['venue_id'],
+        'venueName': m['venue_name'],
+        'sport': m['sport'],
+        'userId': m['user_id'],
+        'customerName': m['customer_name'] ?? 'Pelanggan',
+        'customerEmail': m['customer_email'],
+        'startsAt': (m['starts_at'] as DateTime).toUtc().toIso8601String(),
+        'endsAt': (m['ends_at'] as DateTime).toUtc().toIso8601String(),
+        'status': m['status'],
+        'notes': m['notes'],
+        'createdAt': (m['created_at'] as DateTime).toUtc().toIso8601String(),
+      };
+    }).toList();
+    return _json({'bookings': bookings});
+  } catch (e) {
+    return _json({'error': 'Gagal memuat booking: $e'}, 500);
+  }
+}
+
+Future<Response> _handleOwnerUpdateBookingStatus(Request request, String bookingIdStr) async {
+  try {
+    final bookingId = int.tryParse(bookingIdStr);
+    if (bookingId == null) return _json({'error': 'ID booking tidak valid'}, 400);
+
+    final body = jsonDecode(await request.readAsString()) as Map<String, dynamic>;
+    final status = (body['status'] as String?)?.trim().toLowerCase();
+    if (status == null || !['confirmed', 'rejected', 'cancelled'].contains(status)) {
+      return _json({'error': 'Status tidak valid'}, 400);
+    }
+
+    await _db.execute(
+      Sql.named('UPDATE venue_bookings SET status = @st WHERE id = @id'),
+      parameters: {'st': status, 'id': bookingId},
+    );
+    return _json({'success': true, 'status': status});
+  } catch (e) {
+    return _json({'error': 'Gagal mengubah status booking: $e'}, 500);
+  }
 }

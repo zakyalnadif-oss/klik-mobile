@@ -12,6 +12,10 @@ class ProfileScreen extends ConsumerWidget {
     final data = ref.watch(localStateProvider).requireValue;
     final results = data['results'] as Map;
     final count = (data['joined'] as List).length;
+    final role = (data['role'] as String? ?? 'pemain').toLowerCase();
+    final isAdmin = role == 'admin';
+    final isOwner = role == 'pemilik';
+
     return KPage(
       title: 'Profil',
       actions: [
@@ -36,6 +40,53 @@ class ProfileScreen extends ConsumerWidget {
                 style: textStyle(24, weight: FontWeight.w800),
               ),
               const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: isAdmin
+                      ? Colors.red.shade100
+                      : isOwner
+                          ? Colors.purple.shade100
+                          : Colors.teal.shade100,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      isAdmin
+                          ? Icons.admin_panel_settings
+                          : isOwner
+                              ? Icons.stadium
+                              : Icons.sports_soccer,
+                      size: 14,
+                      color: isAdmin
+                          ? Colors.red.shade800
+                          : isOwner
+                              ? Colors.purple.shade800
+                              : Colors.teal.shade800,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      isAdmin
+                          ? 'Pengelola / Admin'
+                          : isOwner
+                              ? 'Pemilik Lapangan'
+                              : 'Pemain',
+                      style: textStyle(
+                        12,
+                        weight: FontWeight.w700,
+                        color: isAdmin
+                            ? Colors.red.shade800
+                            : isOwner
+                                ? Colors.purple.shade800
+                                : Colors.teal.shade800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
               Text(
                 '${data['city']}\n${data['sport']} • ${data['level']}',
                 textAlign: TextAlign.center,
@@ -50,6 +101,62 @@ class ProfileScreen extends ConsumerWidget {
             ],
           ),
         ),
+        if (isAdmin)
+          KCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.admin_panel_settings, color: Colors.redAccent),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Hak Akses: Pengelola / Admin',
+                      style: textStyle(15, weight: FontWeight.w700),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Kelola data pengguna, agenda, squad & blok komunitas, serta pantau laporan statistik.',
+                  style: textStyle(12, color: secondary(context)),
+                ),
+                const SizedBox(height: 12),
+                KButton(
+                  'Buka Panel Pengelola / Admin',
+                  onPressed: () => context.push('/admin'),
+                ),
+              ],
+            ),
+          ),
+        if (isOwner)
+          KCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.stadium, color: Colors.deepPurple),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Hak Akses: Pemilik Lapangan',
+                      style: textStyle(15, weight: FontWeight.w700),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Kelola ketersediaan lapangan, slot jadwal, dan konfirmasi booking yang masuk dari pemain.',
+                  style: textStyle(12, color: secondary(context)),
+                ),
+                const SizedBox(height: 12),
+                KButton(
+                  'Buka Dashboard Pemilik',
+                  onPressed: () => context.push('/owner-dashboard'),
+                ),
+              ],
+            ),
+          ),
         KCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

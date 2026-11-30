@@ -20,6 +20,7 @@ class AuthApiClient {
     required String password,
     String? displayName,
     String? city,
+    String? role,
   }) async {
     final response = await http.post(
       Uri.parse('$_baseUrl/api/auth/register'),
@@ -29,6 +30,7 @@ class AuthApiClient {
         'password': password,
         'display_name': displayName ?? '',
         if (city != null && city.isNotEmpty) 'city': city,
+        if (role != null && role.isNotEmpty) 'role': role,
       }),
     );
 
@@ -346,6 +348,132 @@ class AuthApiClient {
       }
     } catch (_) {}
     return [];
+  }
+
+  /// Switch current user's role (pemain, pemilik, admin)
+  Future<void> switchRole(String role) async {
+    final response = await http.post(
+      Uri.parse('$_baseUrl/api/user/role'),
+      headers: _headers,
+      body: jsonEncode({'role': role}),
+    );
+    if (response.statusCode != 200) {
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      throw StateError(data['error'] as String? ?? 'Gagal mengubah peran.');
+    }
+  }
+
+  /// Admin: Get platform statistics (UC-15)
+  Future<Map<String, dynamic>?> getAdminStats() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$_baseUrl/api/admin/stats'),
+        headers: _headers,
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return data['stats'] as Map<String, dynamic>?;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Admin: Get list of all users (UC-12)
+  Future<List<Map<String, dynamic>>> getAdminUsers() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$_baseUrl/api/admin/users'),
+        headers: _headers,
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final list = data['users'] as List;
+        return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// Admin: Update a user's role (UC-12)
+  Future<void> updateAdminUserRole(int userId, String role) async {
+    final response = await http.patch(
+      Uri.parse('$_baseUrl/api/admin/users/$userId/role'),
+      headers: _headers,
+      body: jsonEncode({'role': role}),
+    );
+    if (response.statusCode != 200) {
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      throw StateError(data['error'] as String? ?? 'Gagal memperbarui peran.');
+    }
+  }
+
+  /// Admin: Delete a user (UC-12)
+  Future<void> deleteAdminUser(int userId) async {
+    final response = await http.delete(
+      Uri.parse('$_baseUrl/api/admin/users/$userId'),
+      headers: _headers,
+    );
+    if (response.statusCode != 200) {
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      throw StateError(data['error'] as String? ?? 'Gagal menghapus pengguna.');
+    }
+  }
+
+  /// Admin: Delete an activity / agenda (UC-14)
+  Future<void> deleteAdminActivity(String activityId) async {
+    final response = await http.delete(
+      Uri.parse('$_baseUrl/api/admin/activities/$activityId'),
+      headers: _headers,
+    );
+    if (response.statusCode != 200) {
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      throw StateError(data['error'] as String? ?? 'Gagal menghapus kegiatan.');
+    }
+  }
+
+  /// Owner: Get owned venues
+  Future<List<Map<String, dynamic>>> getOwnerVenues() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$_baseUrl/api/owner/venues'),
+        headers: _headers,
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final list = data['venues'] as List;
+        return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// Owner: Get bookings for owned venues
+  Future<List<Map<String, dynamic>>> getOwnerBookings() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$_baseUrl/api/owner/bookings'),
+        headers: _headers,
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final list = data['bookings'] as List;
+        return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// Owner: Update booking status (confirm, reject)
+  Future<void> updateOwnerBookingStatus(int bookingId, String status) async {
+    final response = await http.post(
+      Uri.parse('$_baseUrl/api/owner/bookings/$bookingId/status'),
+      headers: _headers,
+      body: jsonEncode({'status': status}),
+    );
+    if (response.statusCode != 200) {
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      throw StateError(data['error'] as String? ?? 'Gagal mengubah status booking.');
+    }
   }
 
   /// Clear local token (logout).

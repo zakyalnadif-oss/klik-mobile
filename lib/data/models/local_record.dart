@@ -27,6 +27,10 @@ abstract final class LocalRecord {
           !['system', 'light', 'dark'].contains(data['theme'])) {
         throw const FormatException();
       }
+      if (data['role'] != null &&
+          !['pemain', 'pemilik', 'admin'].contains(data['role'])) {
+        throw const FormatException();
+      }
       final records = data['activities'] as List;
       final ids = <String>{};
       for (final row in records) {

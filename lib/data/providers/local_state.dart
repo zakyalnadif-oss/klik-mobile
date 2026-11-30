@@ -100,8 +100,19 @@ class LocalState extends AsyncNotifier<Map<String, dynamic>> {
       if (user['avatar_url'] != null) {
         j['avatarUrl'] = user['avatar_url'];
       }
+      if (user['role'] != null && (user['role'] as String).isNotEmpty) {
+        j['role'] = user['role'];
+      }
     }
   });
+
+  Future<void> switchRole(String role) async {
+    try {
+      final client = ref.read(authApiClientProvider);
+      await client.switchRole(role);
+    } catch (_) {}
+    await change((j) => j['role'] = role);
+  }
 
   Future<void> start() => change((j) => j['onboarded'] = true);
   Future<void> profile(String name, String city, String sport, String level) =>

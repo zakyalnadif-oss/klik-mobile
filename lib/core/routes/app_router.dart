@@ -25,14 +25,23 @@ import '../../features/leaderboard/presentation/leaderboard_screen.dart';
 import '../../features/payments/presentation/checkout_screen.dart';
 import '../../features/social/presentation/community_chat_screen.dart';
 import '../../features/social/presentation/direct_chat_screen.dart';
+import '../../features/admin/presentation/admin_screen.dart';
+import '../../features/venues/presentation/owner_dashboard_screen.dart';
 import '../../shared/components/app_shell.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
+  String getRouteForRole(String? role) {
+    if (role == 'admin') return '/admin';
+    if (role == 'pemilik') return '/owner-dashboard';
+    return '/';
+  }
+
+  final state = ref.read(localStateProvider).asData?.value;
+  final isOnboarded = state?['onboarded'] == true;
+  final currentRole = state?['role'] as String?;
+
   final router = GoRouter(
-    initialLocation:
-        ref.read(localStateProvider).asData?.value['onboarded'] == true
-        ? '/'
-        : '/welcome',
+    initialLocation: isOnboarded ? getRouteForRole(currentRole) : '/welcome',
     routes: [
       StatefulShellRoute.indexedStack(
         builder: (c, s, shell) => AppShell(navigationShell: shell),
@@ -119,6 +128,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/settings', builder: (c, s) => const SettingsScreen()),
       GoRoute(path: '/team', builder: (c, s) => const TeamScreen()),
+      GoRoute(path: '/admin', builder: (c, s) => const AdminScreen()),
+      GoRoute(path: '/owner-dashboard', builder: (c, s) => const OwnerDashboardScreen()),
       GoRoute(
         path: '/score-example',
         builder: (c, s) => const ScoreExampleScreen(),
@@ -176,7 +187,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     if (previous?.asData == null &&
         next.asData?.value['onboarded'] == true &&
         router.routeInformationProvider.value.uri.path == '/welcome') {
-      router.go('/');
+      final role = next.asData?.value['role'] as String?;
+      router.go(getRouteForRole(role));
     }
   });
   ref.onDispose(router.dispose);
