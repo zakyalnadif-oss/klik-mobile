@@ -328,7 +328,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       }
                       await ref.read(localStateProvider.notifier).start();
                       if (context.mounted) {
-                        final effectiveRole = (userData['role'] as String? ?? 'pemain').toLowerCase();
+                        final syncedRole = ref.read(localStateProvider).asData?.value['role'] as String?;
+                        final effectiveRole = (syncedRole ?? userData['role'] as String? ?? 'pemain').toLowerCase();
                         if (effectiveRole == 'admin') {
                           context.go('/admin');
                         } else if (effectiveRole == 'pemilik') {

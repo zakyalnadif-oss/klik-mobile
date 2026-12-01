@@ -31,8 +31,9 @@ import '../../shared/components/app_shell.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   String getRouteForRole(String? role) {
-    if (role == 'admin') return '/admin';
-    if (role == 'pemilik') return '/owner-dashboard';
+    final normalizedRole = role?.trim().toLowerCase();
+    if (normalizedRole == 'admin') return '/admin';
+    if (normalizedRole == 'pemilik') return '/owner-dashboard';
     return '/';
   }
 
