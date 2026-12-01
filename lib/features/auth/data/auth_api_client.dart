@@ -395,16 +395,27 @@ class AuthApiClient {
   }
 
   /// Admin: Update a user's role (UC-12)
-  Future<void> updateAdminUserRole(int userId, String role) async {
+  Future<String> updateAdminUserRole(int userId, String role) async {
+    if (_token == null || _token!.isEmpty) {
+      throw StateError('Sesi admin tidak ditemukan. Silakan login ulang sebagai admin.');
+    }
     final response = await http.patch(
       Uri.parse('$_baseUrl/api/admin/users/$userId/role'),
       headers: _headers,
       body: jsonEncode({'role': role}),
     );
-    if (response.statusCode != 200) {
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
-      throw StateError(data['error'] as String? ?? 'Gagal memperbarui peran.');
+    Map<String, dynamic> data = {};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map) data = Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    if (response.statusCode != 200 || data['success'] != true) {
+      throw StateError(
+        data['error'] as String? ??
+            'Gagal memperbarui peran (HTTP ${response.statusCode}).',
+      );
     }
+    return data['role'] as String? ?? role;
   }
 
   /// Admin: Delete a user (UC-12)

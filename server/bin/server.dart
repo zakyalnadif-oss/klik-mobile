@@ -201,7 +201,10 @@ int? _extractUserId(Request request) {
   try {
     final jwt = JWT.verify(authHeader.substring(7), SecretKey(_jwtSecret));
     final payload = jwt.payload as Map<String, dynamic>;
-    return int.tryParse(payload['sub'] as String);
+    final subject = payload['sub'];
+    if (subject is num) return subject.toInt();
+    if (subject is String) return int.tryParse(subject);
+    return null;
   } catch (_) {
     return null;
   }
@@ -3013,8 +3016,10 @@ Future<Response> _handleFullSync(Request request) async {
 
 Future<Response> _handleSwitchRole(Request request) async {
   try {
-    var userId = _extractUserId(request);
-    userId ??= 1;
+    final userId = _extractUserId(request);
+    if (userId == null) {
+      return _json({'error': 'Sesi login tidak valid.'}, 401);
+    }
     final body = jsonDecode(await request.readAsString()) as Map<String, dynamic>;
     final newRole = (body['role'] as String?)?.trim().toLowerCase();
     if (newRole == null || !['pemain', 'pemilik', 'admin'].contains(newRole)) {

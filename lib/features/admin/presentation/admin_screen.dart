@@ -39,6 +39,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen>
   }
 
   Future<void> _loadAdminData() async {
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -357,7 +358,10 @@ class _AdminScreenState extends ConsumerState<AdminScreen>
                   itemCount: filteredUsers.length,
                   itemBuilder: (context, index) {
                     final user = filteredUsers[index];
-                    final userId = user['id'] as int;
+                    final rawUserId = user['id'];
+                    final userId = rawUserId is num
+                        ? rawUserId.toInt()
+                        : int.tryParse(rawUserId?.toString() ?? '');
                     final role = user['role'] as String? ?? 'pemain';
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 12),
@@ -390,18 +394,23 @@ class _AdminScreenState extends ConsumerState<AdminScreen>
                                 ),
                                 _RolePill(
                                   role,
-                                  onTap: () => _showChangeRoleDialog(user),
+                                  onTap: userId == null
+                                      ? null
+                                      : () => _showChangeRoleDialog(user),
                                 ),
                               ],
                             ),
                             const SizedBox(height: 12),
-                            Row(
+                            Wrap(
+                              alignment: WrapAlignment.end,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              runSpacing: 8,
                               children: [
                                 Text(
                                   'ID Akun: #$userId',
                                   style: textStyle(11, color: secondary(context)),
                                 ),
-                                const Spacer(),
                                 OutlinedButton.icon(
                                   icon: const Icon(Icons.manage_accounts, size: 16, color: accent),
                                   label: Text(
@@ -414,9 +423,10 @@ class _AdminScreenState extends ConsumerState<AdminScreen>
                                     minimumSize: Size.zero,
                                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                   ),
-                                  onPressed: () => _showChangeRoleDialog(user),
+                                  onPressed: userId == null
+                                      ? null
+                                      : () => _showChangeRoleDialog(user),
                                 ),
-                                const SizedBox(width: 8),
                                 OutlinedButton.icon(
                                   icon: const Icon(Icons.delete_outline, size: 16, color: Colors.red),
                                   label: Text(
@@ -429,7 +439,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen>
                                     minimumSize: Size.zero,
                                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                   ),
-                                  onPressed: () async {
+                                  onPressed: userId == null
+                                      ? null
+                                      : () async {
                                     final confirm = await confirmAction(
                                       context,
                                       'Hapus Pengguna?',
@@ -494,7 +506,18 @@ class _AdminScreenState extends ConsumerState<AdminScreen>
   }
 
   Future<void> _showChangeRoleDialog(Map<String, dynamic> user) async {
-    final userId = user['id'] as int;
+    final rawUserId = user['id'];
+    final userId = rawUserId is num
+        ? rawUserId.toInt()
+        : int.tryParse(rawUserId?.toString() ?? '');
+    if (userId == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('ID pengguna tidak valid.')),
+        );
+      }
+      return;
+    }
     final currentRole = (user['role'] as String? ?? 'pemain').toLowerCase();
     String selectedRole = currentRole;
 
@@ -609,9 +632,19 @@ class _AdminScreenState extends ConsumerState<AdminScreen>
                     Navigator.pop(dialogCtx);
                     final sm = ScaffoldMessenger.of(context);
                     try {
-                      await ref
+                      final savedRole = await ref
                           .read(authApiClientProvider)
                           .updateAdminUserRole(userId, selectedRole);
+                      final userIndex = _users.indexWhere((u) {
+                      final rawId = u['id'];
+                      final id = rawId is num
+                          ? rawId.toInt()
+                          : int.tryParse(rawId?.toString() ?? '');
+                      return id == userId;
+                    });
+                      if (userIndex >= 0 && mounted) {
+                        setState(() => _users[userIndex]['role'] = savedRole);
+                      }
                       if (mounted) {
                         sm.showSnackBar(
                           SnackBar(
